@@ -1,0 +1,616 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User display preferences, currency, theme, and alert settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching path userId."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in profile and exports (1-80 chars)."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP"],
+          "description": "ISO 4217 currency code for formatting monetary figures."
+        },
+        "darkModePreference": {
+          "type": "string",
+          "enum": ["SYSTEM", "LIGHT", "DARK"],
+          "description": "Theme preference for the app."
+        },
+        "budgetAlertsEnabled": {
+          "type": "boolean",
+          "description": "Whether in-app budget threshold alerts are enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "currencyCode",
+        "darkModePreference",
+        "budgetAlertsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FinancialAccount": {
+      "title": "FinancialAccount",
+      "description": "User financial account (Bank, UPI, Cash, or Credit Card) with opening balance in integer minor units.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Account display name (1-50 chars)."
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["BANK", "UPI", "CASH", "CREDIT"],
+          "description": "Account category."
+        },
+        "openingBalanceMinor": {
+          "type": "integer",
+          "description": "Opening balance stored as exact integer minor units (paise/cents)."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether account is archived."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "accountType",
+        "openingBalanceMinor",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FinancialTransaction": {
+      "title": "FinancialTransaction",
+      "description": "Single monetary ledger entry (expense, income, refund, or transfer) with integer minor unit precision.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["EXPENSE", "INCOME", "REFUND", "TRANSFER"],
+          "description": "Ledger transaction type."
+        },
+        "amountMinor": {
+          "type": "integer",
+          "description": "Strictly positive amount in integer minor units (paise/cents)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Expense or income category (1-40 chars)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Payee or short transaction description (1-100 chars)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes (0-300 chars)."
+        },
+        "occurredOn": {
+          "type": "string",
+          "description": "Timezone-independent business date in YYYY-MM-DD format."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Month rollup key in YYYY-MM format matching occurredOn prefix."
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Primary or source account document ID."
+        },
+        "toAccountId": {
+          "type": "string",
+          "description": "Destination account ID for TRANSFER entries; empty string otherwise."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "txType",
+        "amountMinor",
+        "category",
+        "title",
+        "notes",
+        "occurredOn",
+        "monthKey",
+        "accountId",
+        "toAccountId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyBudget": {
+      "title": "MonthlyBudget",
+      "description": "Monthly spending cap for a specific category stored in integer minor units.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "category": {
+          "type": "string",
+          "description": "Target expense category (1-40 chars)."
+        },
+        "monthKey": {
+          "type": "string",
+          "description": "Budget month in YYYY-MM format."
+        },
+        "limitMinor": {
+          "type": "integer",
+          "description": "Monthly spending limit in integer minor units."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "category",
+        "monthKey",
+        "limitMinor",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecurringRule": {
+      "title": "RecurringRule",
+      "description": "Scheduled monthly recurring income or expense template.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["EXPENSE", "INCOME"],
+          "description": "Recurring transaction type."
+        },
+        "amountMinor": {
+          "type": "integer",
+          "description": "Amount in integer minor units."
+        },
+        "category": {
+          "type": "string",
+          "description": "Category label (1-40 chars)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Recurring entry title (1-100 chars)."
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Target account document ID."
+        },
+        "dayOfMonth": {
+          "type": "integer",
+          "description": "Day of month (1-28) when entry occurs."
+        },
+        "lastAppliedMonth": {
+          "type": "string",
+          "description": "Most recent YYYY-MM month posted, or empty string if never posted."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "txType",
+        "amountMinor",
+        "category",
+        "title",
+        "accountId",
+        "dayOfMonth",
+        "lastAppliedMonth",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiUsageDaily": {
+      "title": "AiUsageDaily",
+      "description": "Server-rule-enforced daily AI chat message counter (15 base messages + redeemed reward bonus messages per calendar day).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date in YYYY-MM-DD format matching document ID."
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Monotonically increasing count of AI chat messages sent today (0 to 15 + bonusLimit)."
+        },
+        "bonusLimit": {
+          "type": "integer",
+          "description": "Bonus AI messages unlocked today via Rewards Hub credits (0-45)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last incremented server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "messageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RewardWallet": {
+      "title": "RewardWallet",
+      "description": "Opt-in rewarded ad credit balance, daily ad watch cap, and Pro Pass expiration isolated to owner.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "creditsBalance": {
+          "type": "integer",
+          "description": "Available reward credits redeemable for AI message packs or Pro Pass (0-500)."
+        },
+        "adsWatchedToday": {
+          "type": "integer",
+          "description": "Number of opt-in rewarded ads completed on lastWatchDate (0-20)."
+        },
+        "lastWatchDate": {
+          "type": "string",
+          "description": "Calendar date (YYYY-MM-DD) of the most recent watched rewarded ad, or empty string."
+        },
+        "totalAdsWatched": {
+          "type": "integer",
+          "description": "Lifetime count of completed rewarded ads."
+        },
+        "proPassUntilMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds until which the redeemed Pro Pass badge/perks remain active (0 if inactive)."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Optional consecutive daily check-in streak count (0-3650)."
+        },
+        "lastCheckInDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD date of the most recent daily check-in."
+        },
+        "aiToolsUsedToday": {
+          "type": "integer",
+          "description": "Optional count of AI Power Studio tool runs (Receipt Scan, Voice, Money Leak Audit) used on lastAiToolDate (0-50)."
+        },
+        "lastAiToolDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD date for aiToolsUsedToday counter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last updated server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "creditsBalance",
+        "adsWatchedToday",
+        "lastWatchDate",
+        "totalAdsWatched",
+        "proPassUntilMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Personal savings milestone tracked with exact integer minor units and optional target date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Goal title (1-50 chars)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Goal theme/category (1-40 chars)."
+        },
+        "targetMinor": {
+          "type": "integer",
+          "description": "Target savings amount in integer minor units (1-100B)."
+        },
+        "savedMinor": {
+          "type": "integer",
+          "description": "Amount saved so far in integer minor units (0-100B)."
+        },
+        "targetDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD deadline or empty string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last updated server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "targetMinor",
+        "savedMinor",
+        "targetDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuickTemplate": {
+      "title": "QuickTemplate",
+      "description": "Reusable one-tap preset for frequent expense or income entries.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner UID."
+        },
+        "label": {
+          "type": "string",
+          "description": "Short button label (1-40 chars)."
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["EXPENSE", "INCOME"],
+          "description": "Transaction type for this preset."
+        },
+        "amountMinor": {
+          "type": "integer",
+          "description": "Preset amount in integer minor units."
+        },
+        "category": {
+          "type": "string",
+          "description": "Category label (1-40 chars)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Default transaction title/payee (1-100 chars)."
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Default account document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last updated server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "txType",
+        "amountMinor",
+        "category",
+        "title",
+        "accountId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KhataEntry": {
+      "title": "KhataEntry",
+      "description": "Personal or business Udhaar (Lent / Borrowed) party balance tracked in exact integer minor units.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "partyName": { "type": "string" },
+        "phoneLabel": { "type": "string" },
+        "direction": { "type": "string", "enum": ["LENT", "BORROWED"] },
+        "bookScope": { "type": "string", "enum": ["PERSONAL", "BUSINESS"] },
+        "amountMinor": { "type": "integer" },
+        "settledMinor": { "type": "integer" },
+        "status": { "type": "string", "enum": ["OPEN", "PARTIAL", "SETTLED"] },
+        "dueDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "partyName", "phoneLabel", "direction", "bookScope",
+        "amountMinor", "settledMinor", "status", "dueDate", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "SplitGroup": {
+      "title": "SplitGroup",
+      "description": "Expense splitter group (trip, flatmates, family) with up to 12 member names.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "settled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "members", "settled", "createdAt", "updatedAt"]
+    },
+    "SplitExpense": {
+      "title": "SplitExpense",
+      "description": "Shared group expense linked to a SplitGroup document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "title": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "paidBy": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "occurredOn": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "groupId", "title", "amountMinor", "paidBy",
+        "participants", "occurredOn", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "SecurityAuditEvent": {
+      "title": "SecurityAuditEvent",
+      "description": "Immutable append-only zero-trust security audit event isolated to owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARN"] },
+        "summary": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "severity", "summary", "deviceModel", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User settings and display profile isolated to owner."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/FinancialAccount" },
+      "description": "User financial accounts isolated to owner."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/FinancialTransaction" },
+      "description": "User ledger transactions isolated to owner."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/MonthlyBudget" },
+      "description": "User monthly category budgets isolated to owner."
+    },
+    "/users/{userId}/recurring/{recurringId}": {
+      "schema": { "$ref": "#/entities/RecurringRule" },
+      "description": "User recurring bill and income templates isolated to owner."
+    },
+    "/users/{userId}/aiUsage/{dateKey}": {
+      "schema": { "$ref": "#/entities/AiUsageDaily" },
+      "description": "Tamper-resistant per-day AI chat message quota isolated to owner."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User savings goals isolated to owner."
+    },
+    "/users/{userId}/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/QuickTemplate" },
+      "description": "User quick-add transaction templates isolated to owner."
+    },
+    "/users/{userId}/rewards/{walletId}": {
+      "schema": { "$ref": "#/entities/RewardWallet" },
+      "description": "User opt-in rewarded ad credits wallet, streak, and AI tool counters isolated to owner (single doc id 'wallet')."
+    },
+    "/users/{userId}/khata/{entryId}": {
+      "schema": { "$ref": "#/entities/KhataEntry" },
+      "description": "User personal and business Udhaar party ledger isolated to owner."
+    },
+    "/users/{userId}/splitGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/SplitGroup" },
+      "description": "User expense splitter groups isolated to owner."
+    },
+    "/users/{userId}/splitExpenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/SplitExpense" },
+      "description": "User shared group expenses isolated to owner."
+    },
+    "/users/{userId}/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityAuditEvent" },
+      "description": "Append-only zero-trust security audit trail isolated to owner."
+    }
+  }
+}

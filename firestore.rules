@@ -1,0 +1,603 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Security Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Entity Validation Helpers (Anti-Update-Gap)
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.currencyCode is string && data.currencyCode.size() == 3 &&
+             data.currencyCode in ['INR', 'USD', 'EUR', 'GBP'] &&
+             data.darkModePreference is string && data.darkModePreference.size() <= 10 &&
+             data.darkModePreference in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.budgetAlertsEnabled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAccount(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+             data.accountType is string && data.accountType.size() <= 10 &&
+             data.accountType in ['BANK', 'UPI', 'CASH', 'CREDIT'] &&
+             data.openingBalanceMinor is int &&
+             data.openingBalanceMinor >= -100000000000 &&
+             data.openingBalanceMinor <= 100000000000 &&
+             data.archived is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.txType is string && data.txType.size() <= 12 &&
+             data.txType in ['EXPENSE', 'INCOME', 'REFUND', 'TRANSFER'] &&
+             data.amountMinor is int &&
+             data.amountMinor >= 1 &&
+             data.amountMinor <= 100000000000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.occurredOn is string && data.occurredOn.size() == 10 &&
+             data.occurredOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.monthKey is string && data.monthKey.size() == 7 &&
+             data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+             data.occurredOn.matches('^' + data.monthKey + '-[0-9]{2}$') &&
+             data.accountId is string && isValidId(data.accountId) &&
+             data.toAccountId is string && data.toAccountId.size() <= 128 &&
+             (data.txType == 'TRANSFER'
+               ? (isValidId(data.toAccountId) && data.toAccountId != data.accountId)
+               : data.toAccountId == '') &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBudget(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.monthKey is string && data.monthKey.size() == 7 &&
+             data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+             data.limitMinor is int &&
+             data.limitMinor >= 1 &&
+             data.limitMinor <= 100000000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRecurring(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.txType is string && data.txType.size() <= 12 &&
+             data.txType in ['EXPENSE', 'INCOME'] &&
+             data.amountMinor is int &&
+             data.amountMinor >= 1 &&
+             data.amountMinor <= 100000000000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.accountId is string && isValidId(data.accountId) &&
+             data.dayOfMonth is int && data.dayOfMonth >= 1 && data.dayOfMonth <= 28 &&
+             data.lastAppliedMonth is string &&
+             (data.lastAppliedMonth == '' ||
+               (data.lastAppliedMonth.size() == 7 && data.lastAppliedMonth.matches('^[0-9]{4}-[0-9]{2}$'))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDateKey(key) {
+      return key is string && key.size() == 10 && key.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function bonusOf(data) {
+      return ('bonusLimit' in data) ? data.bonusLimit : 0;
+    }
+
+    function isValidAiUsage(data, userId, dateKey) {
+      return data.userId is string && data.userId == userId &&
+             isValidDateKey(data.dateKey) && data.dateKey == dateKey &&
+             (!('bonusLimit' in data) || (data.bonusLimit is int && data.bonusLimit >= 0 && data.bonusLimit <= 45)) &&
+             data.messageCount is int &&
+             data.messageCount >= 0 &&
+             data.messageCount <= 15 + bonusOf(data) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function streakOf(data) {
+      return ('streakDays' in data) ? data.streakDays : 0;
+    }
+
+    function lastCheckInOf(data) {
+      return ('lastCheckInDate' in data) ? data.lastCheckInDate : '';
+    }
+
+    function aiToolsOf(data) {
+      return ('aiToolsUsedToday' in data) ? data.aiToolsUsedToday : 0;
+    }
+
+    function lastAiToolDateOf(data) {
+      return ('lastAiToolDate' in data) ? data.lastAiToolDate : '';
+    }
+
+    function isValidRewardWallet(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.creditsBalance is int &&
+             data.creditsBalance >= 0 &&
+             data.creditsBalance <= 500 &&
+             data.adsWatchedToday is int &&
+             data.adsWatchedToday >= 0 &&
+             data.adsWatchedToday <= 20 &&
+             data.lastWatchDate is string &&
+             (data.lastWatchDate == '' || isValidDateKey(data.lastWatchDate)) &&
+             data.totalAdsWatched is int &&
+             data.totalAdsWatched >= 0 &&
+             data.totalAdsWatched <= 100000 &&
+             data.proPassUntilMillis is int &&
+             data.proPassUntilMillis >= 0 &&
+             data.proPassUntilMillis <= 4102444800000 &&
+             (!('streakDays' in data) || (data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650)) &&
+             (!('lastCheckInDate' in data) || (data.lastCheckInDate is string && (data.lastCheckInDate == '' || isValidDateKey(data.lastCheckInDate)))) &&
+             (!('aiToolsUsedToday' in data) || (data.aiToolsUsedToday is int && data.aiToolsUsedToday >= 0 && data.aiToolsUsedToday <= 50)) &&
+             (!('lastAiToolDate' in data) || (data.lastAiToolDate is string && (data.lastAiToolDate == '' || isValidDateKey(data.lastAiToolDate)))) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.targetMinor is int &&
+             data.targetMinor >= 1 &&
+             data.targetMinor <= 100000000000 &&
+             data.savedMinor is int &&
+             data.savedMinor >= 0 &&
+             data.savedMinor <= 100000000000 &&
+             data.targetDate is string &&
+             (data.targetDate == '' || isValidDateKey(data.targetDate)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTemplate(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
+             data.txType is string && data.txType.size() <= 12 &&
+             data.txType in ['EXPENSE', 'INCOME'] &&
+             data.amountMinor is int &&
+             data.amountMinor >= 1 &&
+             data.amountMinor <= 100000000000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.accountId is string && isValidId(data.accountId) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKhata(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.partyName is string && data.partyName.size() >= 1 && data.partyName.size() <= 80 &&
+             data.phoneLabel is string && data.phoneLabel.size() <= 24 &&
+             data.direction is string && data.direction in ['LENT', 'BORROWED'] &&
+             data.bookScope is string && data.bookScope in ['PERSONAL', 'BUSINESS'] &&
+             data.amountMinor is int && data.amountMinor >= 1 && data.amountMinor <= 100000000000 &&
+             data.settledMinor is int && data.settledMinor >= 0 && data.settledMinor <= data.amountMinor &&
+             data.status is string && data.status in ['OPEN', 'PARTIAL', 'SETTLED'] &&
+             data.dueDate is string && (data.dueDate == '' || isValidDateKey(data.dueDate)) &&
+             data.notes is string && data.notes.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSplitGroup(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.members is list && data.members.size() >= 2 && data.members.size() <= 12 &&
+             data.settled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSplitExpense(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.groupId is string && isValidId(data.groupId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.amountMinor is int && data.amountMinor >= 1 && data.amountMinor <= 100000000000 &&
+             data.paidBy is string && data.paidBy.size() >= 1 && data.paidBy.size() <= 40 &&
+             data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 12 &&
+             data.occurredOn is string && isValidDateKey(data.occurredOn) &&
+             data.notes is string && data.notes.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSecurityEvent(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 40 &&
+             data.eventType in [
+               'APP_UNLOCK', 'LOCK_ENABLED', 'LOCK_DISABLED', 'SCREEN_SHIELD_CHANGED',
+               'PDF_EXPORTED', 'KHATA_SETTLED', 'INTEGRITY_CHECK', 'SIGN_IN', 'GROUP_CREATED'
+             ] &&
+             data.severity is string && data.severity in ['INFO', 'WARN'] &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 140 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 60 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // 1. User Profile & Preferences
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'currencyCode', 'darkModePreference', 'budgetAlertsEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'currencyCode', 'darkModePreference', 'budgetAlertsEnabled', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currencyCode', 'darkModePreference', 'budgetAlertsEnabled', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Financial Accounts
+      match /accounts/{accountId} {
+        allow get: if isOwner(userId) && isValidId(accountId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(accountId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'accountType', 'openingBalanceMinor', 'archived', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'accountType', 'openingBalanceMinor', 'archived', 'createdAt', 'updatedAt']) &&
+                         isValidAccount(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(accountId) &&
+                         isValidAccount(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'accountType', 'openingBalanceMinor', 'archived', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(accountId);
+      }
+
+      // 3. Financial Transactions
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(transactionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         incoming().keys().hasAll(['userId', 'txType', 'amountMinor', 'category', 'title', 'notes', 'occurredOn', 'monthKey', 'accountId', 'toAccountId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'txType', 'amountMinor', 'category', 'title', 'notes', 'occurredOn', 'monthKey', 'accountId', 'toAccountId', 'createdAt', 'updatedAt']) &&
+                         isValidTransaction(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId)) &&
+                         (incoming().txType != 'TRANSFER' ||
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().toAccountId)));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['txType', 'amountMinor', 'category', 'title', 'notes', 'occurredOn', 'monthKey', 'accountId', 'toAccountId', 'updatedAt']) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId)) &&
+                         (incoming().txType != 'TRANSFER' ||
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().toAccountId)));
+
+        allow delete: if isOwner(userId) && isValidId(transactionId);
+      }
+
+      // 4. Monthly Budgets
+      match /budgets/{budgetId} {
+        allow get: if isOwner(userId) && isValidId(budgetId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(budgetId) &&
+                         incoming().keys().hasAll(['userId', 'category', 'monthKey', 'limitMinor', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'category', 'monthKey', 'limitMinor', 'createdAt', 'updatedAt']) &&
+                         isValidBudget(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(budgetId) &&
+                         isValidBudget(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['category', 'monthKey', 'limitMinor', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(budgetId);
+      }
+
+      // 5. Recurring Rules
+      match /recurring/{recurringId} {
+        allow get: if isOwner(userId) && isValidId(recurringId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recurringId) &&
+                         incoming().keys().hasAll(['userId', 'txType', 'amountMinor', 'category', 'title', 'accountId', 'dayOfMonth', 'lastAppliedMonth', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'txType', 'amountMinor', 'category', 'title', 'accountId', 'dayOfMonth', 'lastAppliedMonth', 'createdAt', 'updatedAt']) &&
+                         isValidRecurring(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(recurringId) &&
+                         isValidRecurring(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['txType', 'amountMinor', 'category', 'title', 'accountId', 'dayOfMonth', 'lastAppliedMonth', 'updatedAt']) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId));
+
+        allow delete: if isOwner(userId) && isValidId(recurringId);
+      }
+
+      // 6. Daily AI Chat Usage Quota (Strict 15 base + redeemed bonusLimit tamper-resistant counter)
+      match /aiUsage/{dateKey} {
+        allow get: if isOwner(userId) && isValidDateKey(dateKey);
+        allow list: if false;
+
+        allow create: if isOwner(userId) &&
+                         isValidDateKey(dateKey) &&
+                         incoming().keys().hasAll(['userId', 'dateKey', 'messageCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'dateKey', 'messageCount', 'bonusLimit', 'createdAt', 'updatedAt']) &&
+                         isValidAiUsage(incoming(), userId, dateKey) &&
+                         ((incoming().messageCount == 1 && bonusOf(incoming()) == 0) ||
+                          (incoming().messageCount == 0 && bonusOf(incoming()) >= 1 && bonusOf(incoming()) <= 15));
+
+        allow update: if isOwner(userId) &&
+                         isValidDateKey(dateKey) &&
+                         isValidAiUsage(incoming(), userId, dateKey) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateKey == existing().dateKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['messageCount', 'bonusLimit', 'updatedAt']) &&
+                         ((incoming().messageCount == existing().messageCount + 1 &&
+                           bonusOf(incoming()) == bonusOf(existing()) &&
+                           incoming().messageCount <= 15 + bonusOf(existing())) ||
+                          (incoming().messageCount == existing().messageCount &&
+                           bonusOf(incoming()) > bonusOf(existing()) &&
+                           bonusOf(incoming()) <= bonusOf(existing()) + 15 &&
+                           bonusOf(incoming()) <= 45));
+
+        allow delete: if false;
+      }
+
+      // 7. Savings Goals
+      match /goals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'category', 'targetMinor', 'savedMinor', 'targetDate', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'category', 'targetMinor', 'savedMinor', 'targetDate', 'createdAt', 'updatedAt']) &&
+                         isValidGoal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         isValidGoal(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'targetMinor', 'savedMinor', 'targetDate', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // 8. Quick-Add Templates
+      match /templates/{templateId} {
+        allow get: if isOwner(userId) && isValidId(templateId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(templateId) &&
+                         incoming().keys().hasAll(['userId', 'label', 'txType', 'amountMinor', 'category', 'title', 'accountId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'label', 'txType', 'amountMinor', 'category', 'title', 'accountId', 'createdAt', 'updatedAt']) &&
+                         isValidTemplate(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(templateId) &&
+                         isValidTemplate(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['label', 'txType', 'amountMinor', 'category', 'title', 'accountId', 'updatedAt']) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/accounts/$(incoming().accountId));
+
+        allow delete: if isOwner(userId) && isValidId(templateId);
+      }
+
+      // 9. Opt-in Rewards Wallet (Single 'wallet' doc: +1 credit per ad watch <=20/day, streak check-ins, AI tool counter, and redemptions)
+      match /rewards/{walletId} {
+        function isWalletAdWatch(inc, ext) {
+          return inc.creditsBalance == ext.creditsBalance + 1 &&
+                 inc.totalAdsWatched == ext.totalAdsWatched + 1 &&
+                 inc.proPassUntilMillis == ext.proPassUntilMillis &&
+                 isValidDateKey(inc.lastWatchDate) &&
+                 (inc.lastWatchDate == ext.lastWatchDate
+                   ? inc.adsWatchedToday == ext.adsWatchedToday + 1
+                   : (inc.lastWatchDate > ext.lastWatchDate && inc.adsWatchedToday == 1));
+        }
+
+        function isWalletCreditSpend(inc, ext) {
+          return inc.creditsBalance < ext.creditsBalance &&
+                 inc.totalAdsWatched == ext.totalAdsWatched &&
+                 inc.adsWatchedToday == ext.adsWatchedToday &&
+                 inc.lastWatchDate == ext.lastWatchDate &&
+                 inc.proPassUntilMillis >= ext.proPassUntilMillis;
+        }
+
+        function isWalletStreakCheckIn(inc, ext) {
+          let nextStreak = streakOf(inc);
+          let curStreak = streakOf(ext);
+          let nextDate = lastCheckInOf(inc);
+          let curDate = lastCheckInOf(ext);
+          return inc.totalAdsWatched == ext.totalAdsWatched &&
+                 inc.adsWatchedToday == ext.adsWatchedToday &&
+                 inc.lastWatchDate == ext.lastWatchDate &&
+                 inc.proPassUntilMillis == ext.proPassUntilMillis &&
+                 isValidDateKey(nextDate) &&
+                 nextDate > curDate &&
+                 (nextStreak == curStreak + 1 || nextStreak == 1) &&
+                 (nextStreak % 7 == 0
+                   ? (inc.creditsBalance == ext.creditsBalance + 1 || inc.creditsBalance == ext.creditsBalance)
+                   : inc.creditsBalance == ext.creditsBalance);
+        }
+
+        function isWalletAiToolUse(inc, ext) {
+          let nextCount = aiToolsOf(inc);
+          let curCount = aiToolsOf(ext);
+          let nextDate = lastAiToolDateOf(inc);
+          let curDate = lastAiToolDateOf(ext);
+          return inc.creditsBalance == ext.creditsBalance &&
+                 inc.totalAdsWatched == ext.totalAdsWatched &&
+                 inc.adsWatchedToday == ext.adsWatchedToday &&
+                 inc.lastWatchDate == ext.lastWatchDate &&
+                 inc.proPassUntilMillis == ext.proPassUntilMillis &&
+                 isValidDateKey(nextDate) &&
+                 (nextDate == curDate ? nextCount == curCount + 1 : (nextDate > curDate && nextCount == 1));
+        }
+
+        allow get: if isOwner(userId) && walletId == 'wallet';
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         walletId == 'wallet' &&
+                         incoming().keys().hasAll(['userId', 'creditsBalance', 'adsWatchedToday', 'lastWatchDate', 'totalAdsWatched', 'proPassUntilMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'creditsBalance', 'adsWatchedToday', 'lastWatchDate', 'totalAdsWatched', 'proPassUntilMillis', 'streakDays', 'lastCheckInDate', 'aiToolsUsedToday', 'lastAiToolDate', 'createdAt', 'updatedAt']) &&
+                         isValidRewardWallet(incoming(), userId) &&
+                         incoming().proPassUntilMillis == 0 &&
+                         ((incoming().creditsBalance == 1 && incoming().adsWatchedToday == 1 && incoming().totalAdsWatched == 1 && isValidDateKey(incoming().lastWatchDate)) ||
+                          (incoming().creditsBalance == 0 && incoming().adsWatchedToday == 0 && incoming().totalAdsWatched == 0 && incoming().lastWatchDate == '' &&
+                           ((streakOf(incoming()) == 1 && isValidDateKey(lastCheckInOf(incoming()))) ||
+                            (aiToolsOf(incoming()) == 1 && isValidDateKey(lastAiToolDateOf(incoming()))))));
+
+        allow update: if isOwner(userId) &&
+                         walletId == 'wallet' &&
+                         isValidRewardWallet(request.resource.data, userId) &&
+                         request.resource.data.userId == resource.data.userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creditsBalance', 'adsWatchedToday', 'lastWatchDate', 'totalAdsWatched', 'proPassUntilMillis', 'streakDays', 'lastCheckInDate', 'aiToolsUsedToday', 'lastAiToolDate', 'updatedAt']) &&
+                         (isWalletAdWatch(request.resource.data, resource.data) ||
+                          isWalletCreditSpend(request.resource.data, resource.data) ||
+                          isWalletStreakCheckIn(request.resource.data, resource.data) ||
+                          isWalletAiToolUse(request.resource.data, resource.data));
+
+        allow delete: if isOwner(userId) && walletId == 'wallet';
+      }
+
+      // 10. Business & Personal Udhaar Khata
+      match /khata/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll(['userId', 'partyName', 'phoneLabel', 'direction', 'bookScope', 'amountMinor', 'settledMinor', 'status', 'dueDate', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'partyName', 'phoneLabel', 'direction', 'bookScope', 'amountMinor', 'settledMinor', 'status', 'dueDate', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidKhata(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidKhata(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['partyName', 'phoneLabel', 'direction', 'bookScope', 'amountMinor', 'settledMinor', 'status', 'dueDate', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      // 11. Expense Splitter Groups (Splitwise-style Group Khata)
+      match /splitGroups/{groupId} {
+        allow get: if isOwner(userId) && isValidId(groupId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(groupId) &&
+                         incoming().keys().hasAll(['userId', 'name', 'category', 'members', 'settled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'category', 'members', 'settled', 'createdAt', 'updatedAt']) &&
+                         isValidSplitGroup(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(groupId) &&
+                         isValidSplitGroup(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'members', 'settled', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(groupId);
+      }
+
+      // 12. Expense Splitter Group Expenses (relational integrity via existsAfter)
+      match /splitExpenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(expenseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(expenseId) &&
+                         incoming().keys().hasAll(['userId', 'groupId', 'title', 'amountMinor', 'paidBy', 'participants', 'occurredOn', 'notes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'groupId', 'title', 'amountMinor', 'paidBy', 'participants', 'occurredOn', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidSplitExpense(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/splitGroups/$(incoming().groupId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(expenseId) &&
+                         isValidSplitExpense(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().groupId == existing().groupId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amountMinor', 'paidBy', 'participants', 'occurredOn', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(expenseId);
+      }
+
+      // 13. Append-Only Zero-Trust Security Audit Trail (Tamper-Proof: no update, no delete)
+      match /securityEvents/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(eventId) &&
+                         incoming().keys().hasAll(['userId', 'eventType', 'severity', 'summary', 'deviceModel', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'eventType', 'severity', 'summary', 'deviceModel', 'createdAt']) &&
+                         isValidSecurityEvent(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

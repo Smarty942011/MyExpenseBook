@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Strictly confine temporary camera receipt photos to app-private cache/receipts -->
+    <cache-path name="receipt_cache" path="receipts/" />
+</paths>

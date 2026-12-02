@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Zero-Trust Transport Security Policy (OWASP MASVS-NETWORK / NIST SP 800-207):
+  - Blocks all cleartext HTTP traffic globally.
+  - Trusts only system root CAs in release builds (prevents user-installed MITM proxy interception).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
